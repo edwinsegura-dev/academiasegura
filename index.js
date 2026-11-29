@@ -8,13 +8,50 @@ app.use('/galeria', express.static(__dirname + '/galeria'));
 app.use('/img', express.static(__dirname + '/img'));
 app.use(express.static(__dirname));
 
-// Conexión a MySQL (funciona tanto en Railway como en XAMPP local)
-const conexion = mysql.createPool({
-    host: process.env.MYSQLHOST || 'localhost',
-    port: process.env.MYSQLPORT || 3306,
-    database: process.env.MYSQLDATABASE || 'academia',
-    user: process.env.MYSQLUSER || 'root',
-    password: process.env.MYSQLPASSWORD || ''
+// Conexión a MySQL (funciona en Railway y en XAMPP local)
+const conexion = mysql.createPool(
+    process.env.MYSQL_URL || {
+        host: process.env.MYSQLHOST || 'localhost',
+        port: process.env.MYSQLPORT || 3306,
+        database: process.env.MYSQLDATABASE || 'academia',
+        user: process.env.MYSQLUSER || 'root',
+        password: process.env.MYSQLPASSWORD || ''
+    }
+);
+
+// Crear tablas automáticamente en Railway si no existen
+conexion.query(`
+    CREATE TABLE IF NOT EXISTS academia (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        usuario VARCHAR(100) NOT NULL,
+        password VARCHAR(100) NOT NULL
+    )
+`, (err) => {
+    if (err) {
+        console.error("Error creando tabla academia:", err);
+    } else {
+        conexion.query("SELECT COUNT(*) AS total FROM academia", (err, res) => {
+            if (!err && res[0].total === 0) {
+                conexion.query(
+                    "INSERT INTO academia (usuario, password) VALUES ('admin', '123456'), ('usuarioxy', '123456')"
+                );
+            }
+        });
+    }
+});
+
+conexion.query(`
+    CREATE TABLE IF NOT EXISTS datos (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        nombres VARCHAR(100) NOT NULL,
+        direction VARCHAR(150) NOT NULL,
+        correo VARCHAR(100) NOT NULL,
+        comentarios TEXT NOT NULL
+    )
+`, (err) => {
+    if (err) {
+        console.error("Error creando tabla datos:", err);
+    }
 });
 
 app.use(express.json());
@@ -25,20 +62,15 @@ app.get('/', (req, res) => {
     res.sendFile(__dirname + '/index.html');
 });
 
-// 2. Guardar datos del formulario de contactos (reemplaza a envio.php)
+// 2. Guardar datos del formulario de contactos
 app.post('/validar', (req, res) => {
-    const datos = req.body;
-    let nombres = datos.nombres;
-    let direction = datos.direction;
-    let correo = datos.correo;
-    let comentarios = datos.comentarios;
-
-    let registrar = "INSERT INTO datos (nombres, direction, correo, comentarios) VALUES (?, ?, ?, ?)";
+    const { nombres, direction, correo, comentarios } = req.body;
+    const registrar = "INSERT INTO datos (nombres, direction, correo, comentarios) VALUES (?, ?, ?, ?)";
 
     conexion.query(registrar, [nombres, direction, correo, comentarios], (error) => {
         if (error) {
             console.error(error);
-            res.status(500).send("Error al guardar los datos");
+            res.status(500).send("Error al guardar los datos: " + (error.sqlMessage || error.message));
         } else {
             res.send(`
                 <script>
@@ -50,16 +82,15 @@ app.post('/validar', (req, res) => {
     });
 });
 
-// 3. Validar inicio de sesión (reemplaza a login.php)
+// 3. Validar inicio de sesión
 app.post('/login', (req, res) => {
     const { usuario, password } = req.body;
-
-    let consulta = "SELECT * FROM academia WHERE usuario = ? AND password = ?";
+    const consulta = "SELECT * FROM academia WHERE usuario = ? AND password = ?";
 
     conexion.query(consulta, [usuario, password], (error, resultados) => {
         if (error) {
             console.error(error);
-            res.status(500).send("Error en el servidor");
+            res.status(500).send("Error en el servidor: " + (error.sqlMessage || error.message));
         } else if (resultados.length > 0) {
             res.send(`
                 <script>
@@ -83,7 +114,7 @@ app.get('/reporte', (req, res) => {
     conexion.query("SELECT * FROM datos", (error, resultados) => {
         if (error) {
             console.error(error);
-            return res.status(500).send("Error al cargar el reporte");
+            return res.status(500).send("Error al cargar el reporte: " + (error.sqlMessage || error.message));
         }
 
         let filas = resultados.map((fila, index) => `
