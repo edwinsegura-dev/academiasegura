@@ -8,17 +8,13 @@ app.use('/galeria', express.static(__dirname + '/galeria'));
 app.use('/img', express.static(__dirname + '/img'));
 app.use(express.static(__dirname));
 
-// Conexión a MySQL en XAMPP
-let conexion = mysql.createConnection({
-    host: 'localhost',
-    database: 'academia',
-    user: 'root',
-    password: ''
-});
-
-conexion.connect((err) => {
-    if (err) throw err;
-    console.log('Conectado a la base de datos academia en XAMPP');
+// Conexión a MySQL (funciona tanto en Railway como en XAMPP local)
+const conexion = mysql.createPool({
+    host: process.env.MYSQLHOST || 'localhost',
+    port: process.env.MYSQLPORT || 3306,
+    database: process.env.MYSQLDATABASE || 'academia',
+    user: process.env.MYSQLUSER || 'root',
+    password: process.env.MYSQLPASSWORD || ''
 });
 
 app.use(express.json());
@@ -41,7 +37,8 @@ app.post('/validar', (req, res) => {
 
     conexion.query(registrar, [nombres, direction, correo, comentarios], (error) => {
         if (error) {
-            throw error;
+            console.error(error);
+            res.status(500).send("Error al guardar los datos");
         } else {
             res.send(`
                 <script>
@@ -60,9 +57,10 @@ app.post('/login', (req, res) => {
     let consulta = "SELECT * FROM academia WHERE usuario = ? AND password = ?";
 
     conexion.query(consulta, [usuario, password], (error, resultados) => {
-        if (error) throw error;
-
-        if (resultados.length > 0) {
+        if (error) {
+            console.error(error);
+            res.status(500).send("Error en el servidor");
+        } else if (resultados.length > 0) {
             res.send(`
                 <script>
                     alert("Bienvenido ${usuario}");
@@ -83,7 +81,10 @@ app.post('/login', (req, res) => {
 // 4. Reporte de recopilación de datos
 app.get('/reporte', (req, res) => {
     conexion.query("SELECT * FROM datos", (error, resultados) => {
-        if (error) throw error;
+        if (error) {
+            console.error(error);
+            return res.status(500).send("Error al cargar el reporte");
+        }
 
         let filas = resultados.map((fila, index) => `
             <tr>
@@ -145,6 +146,8 @@ app.get('/reporte', (req, res) => {
     });
 });
 
-app.listen(3000, () => {
-    console.log('Servidor creado en http://localhost:3000');
+// Puerto dinámico para Railway (y 3000 en local)
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Servidor corriendo en el puerto ${PORT}`);
 });
